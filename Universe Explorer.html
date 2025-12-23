@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="ja">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Universe Explorer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600&amp;family=Noto+Sans+JP:wght@300;400&amp;display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body { font-family: 'Noto Sans JP', sans-serif; background: radial-gradient(ellipse at center, #080818 0%, #020208 100%); color: white; }
+    @keyframes twinkle { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.8; } }
+    @keyframes sunPulse { 0%, 100% { box-shadow: 0 0 40px #FDB813, 0 0 80px #F8982066; } 50% { box-shadow: 0 0 60px #FDB813, 0 0 100px #F8982066; } }
+    .star { animation: twinkle var(--dur) ease-in-out infinite; animation-delay: var(--del); }
+    .sun-core { animation: sunPulse 3s ease-in-out infinite; }
+    .orbit-path { border: 1px solid rgba(255,255,255,0.1); border-radius: 50%; position: absolute; pointer-events: none; }
+    .celestial { position: absolute; border-radius: 50%; cursor: pointer; transition: transform 0.15s, filter 0.15s; }
+    .celestial:hover { transform: scale(1.4) !important; filter: brightness(1.4); z-index: 1000; }
+    .label { position: absolute; white-space: nowrap; font-size: 11px; color: rgba(255,255,255,0.85); text-shadow: 0 0 6px #000, 0 2px 4px #000; pointer-events: none; transform: translate(-50%, 0); }
+    .info-panel { backdrop-filter: blur(16px); background: rgba(5, 10, 25, 0.92); border: 1px solid rgba(100,150,255,0.25); }
+    .control-btn { background: rgba(20,30,50,0.85); border: 1px solid rgba(100,150,255,0.25); transition: all 0.2s; color: white; cursor: pointer; }
+    .control-btn:hover { background: rgba(40,60,100,0.9); }
+    .glass-panel { background: rgba(10,15,30,0.8); backdrop-filter: blur(12px); border: 1px solid rgba(100,150,255,0.15); }
+    .jump-btn { transition: background 0.15s; }
+    .jump-btn:hover { background: rgba(100,150,255,0.25) !important; }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(255,255,255,0.03); }
+    ::-webkit-scrollbar-thumb { background: rgba(100,150,255,0.35); border-radius: 3px; }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+  <script src="/_sdk/element_sdk.js" type="text/javascript"></script>
+ </head>
+ <body>
+  <div id="app" class="h-full w-full relative">
+   <div id="starfield" class="absolute inset-0 overflow-hidden pointer-events-none"></div>
+   <div id="universe" class="absolute inset-0 overflow-hidden cursor-grab active:cursor-grabbing">
+    <div id="orbital-view" class="absolute"></div>
+   </div>
+   <header class="absolute top-0 left-0 right-0 p-4 pointer-events-none">
+    <div class="flex justify-between items-start">
+     <div class="pointer-events-auto">
+      <h1 id="game-title" class="text-xl font-semibold mb-2 tracking-wider" style="font-family: 'Orbitron', sans-serif; color: #6ab0ff;">Universe Explorer</h1>
+      <div id="zone-display" class="text-sm px-3 py-1.5 rounded-lg inline-block glass-panel"><span id="current-zone" class="font-medium">太陽系内部</span>
+      </div>
+     </div>
+     <div class="pointer-events-auto text-right glass-panel p-3 rounded-lg">
+      <div class="text-xs opacity-40 mb-1">
+       太陽からの距離
+      </div>
+      <div id="distance-display" class="text-lg font-mono font-semibold" style="color: #6ab0ff;">
+       0 AU
+      </div>
+      <div id="distance-sub" class="text-xs opacity-35 mt-0.5">
+       0 km
+      </div>
+     </div>
+    </div>
+   </header>
+   <nav class="absolute bottom-4 right-4 flex flex-col gap-2 pointer-events-auto" aria-label="ズーム"><button id="zoom-in" class="control-btn w-11 h-11 rounded-xl flex items-center justify-center text-xl font-bold" aria-label="ズームイン">+</button>
+    <div class="text-center text-xs opacity-50 py-1">
+     <div id="zoom-level" class="font-mono">
+      1.0x
+     </div>
+    </div><button id="zoom-out" class="control-btn w-11 h-11 rounded-xl flex items-center justify-center text-xl font-bold" aria-label="ズームアウト">−</button>
+   </nav>
+   <nav class="absolute bottom-4 left-4 pointer-events-auto" aria-label="移動">
+    <div class="flex flex-col items-center gap-2"><button id="move-out" class="control-btn w-14 h-14 rounded-full flex items-center justify-center text-sm font-semibold" style="background: linear-gradient(135deg, rgba(60,130,220,0.5), rgba(30,70,140,0.7));">外へ ↑</button> <button id="move-in" class="control-btn w-10 h-10 rounded-full flex items-center justify-center text-xs">内へ ↓</button>
+    </div>
+   </nav>
+   <div class="absolute top-20 left-4 pointer-events-auto">
+    <div class="glass-panel rounded-lg p-3">
+     <div class="text-xs opacity-50 mb-2">
+      公転速度
+     </div>
+     <div class="flex items-center gap-2"><button id="speed-down" class="control-btn w-8 h-8 rounded-lg flex items-center justify-center text-sm">−</button> <span id="speed-display" class="text-sm w-14 text-center font-mono">1x</span> <button id="speed-up" class="control-btn w-8 h-8 rounded-lg flex items-center justify-center text-sm">+</button>
+     </div><button id="pause-btn" class="control-btn w-full mt-2 py-1.5 rounded-lg text-xs">一時停止</button>
+    </div>
+   </div>
+   <aside id="info-panel" class="info-panel absolute bottom-20 left-1/2 transform -translate-x-1/2 p-5 rounded-2xl max-w-lg w-11/12 hidden" role="dialog" aria-label="天体情報">
+    <div class="flex justify-between items-start mb-3">
+     <div>
+      <h2 id="info-name" class="text-lg font-semibold" style="color: #6ab0ff;"></h2>
+      <div id="info-type" class="text-xs opacity-45 mt-0.5"></div>
+     </div><button id="close-info" class="opacity-40 hover:opacity-100 text-lg px-2" aria-label="閉じる">✕</button>
+    </div>
+    <p id="info-desc" class="text-sm opacity-80 mb-4 leading-relaxed"></p>
+    <div id="info-stats" class="text-xs opacity-60 grid grid-cols-2 gap-x-4 gap-y-1.5"></div>
+   </aside>
+   <div id="void-warning" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center pointer-events-none hidden">
+    <div class="text-3xl font-bold mb-2 tracking-widest" style="color: #2a2a4e; text-shadow: 0 0 30px #000, 0 0 60px #1a1a2e;">
+     虚 空
+    </div>
+    <div class="text-sm opacity-40">
+     これより先は進めません
+    </div>
+    <div class="text-xs opacity-25 mt-1">
+     〜 観測可能な宇宙の果て 〜
+    </div>
+   </div>
+   <div class="absolute top-20 right-4 pointer-events-auto">
+    <div class="glass-panel rounded-lg overflow-hidden" style="width: 170px;"><button id="jump-toggle" class="w-full px-3 py-2 flex justify-between items-center text-sm hover:bg-white/5 bg-transparent border-none text-white cursor-pointer"> <span>クイックジャンプ</span> <span id="jump-arrow" class="text-xs">▼</span> </button>
+     <div id="jump-panel" class="hidden">
+      <div id="jump-list" class="flex flex-col gap-0.5 max-h-72 overflow-y-auto p-2 pt-0"></div>
+     </div>
+    </div>
+   </div>
+   <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 pointer-events-none">
+    <div class="text-xs opacity-30 text-center">
+     ドラッグで移動 / ホイールでズーム / 天体クリックで詳細
+    </div>
+   </div>
+  </div>
+  <script>
+    const AU_TO_KM = 149597870.7;
+    const LIGHT_YEAR_AU = 63241.077;
+    
+    let currentDistance = 0, targetDistance = 0;
+    let zoomLevel = 1, targetZoom = 1;
+    let timeSpeed = 1, isPaused = false, time = 0;
+    let isDragging = false, lastMouseX = 0, lastMouseY = 0;
+    let offsetX = 0, offsetY = 0, targetOffsetX = 0, targetOffsetY = 0;
+    let velocityX = 0, velocityY = 0;
+    let jumpOpen = false;
+    let focusedBody = null;
+    
+    const allBodies = [
+      { id: "sun", name: "太陽", type: "恒星（G型主系列星）", distance: 0, size: 80, color: "#FDB813", period: 0,
+        desc: "太陽系の中心。水素をヘリウムに変える核融合で1秒に400万トンの質量をエネルギー化。約46億歳で、あと50億年は安定して輝く。表面の黒点は約11年周期で増減し、太陽フレアは地球の通信に影響を与えることも。", 
+        stats: { "直径": "139万km", "質量": "地球の33万倍", "表面温度": "5,500℃", "中心温度": "1,500万℃" }},
+      
+      { id: "mercury", name: "水星", type: "地球型惑星", distance: 0.6, size: 12, color: "#8c8c8c", period: 0.241,
+        desc: "太陽に最も近い惑星で太陽系最小。大気がほとんどなく昼430℃、夜-180℃と600℃以上の温度差。表面は月のようにクレーターだらけ。自転周期59日に対し公転88日という特殊な共鳴関係を持つ。", 
+        stats: { "直径": "4,879km", "公転周期": "88日", "自転周期": "59日", "重力": "地球の0.38倍" }},
+      { id: "venus", name: "金星", type: "地球型惑星", distance: 1.1, size: 18, color: "#e6c87a", period: 0.615,
+        desc: "地球の「双子星」だが厚い二酸化炭素大気の温室効果で表面465℃、気圧は地球の92倍。硫酸の雲に覆われる。自転が逆向きで太陽は西から昇り、1日は243地球日と1年より長い。", 
+        stats: { "直径": "12,104km", "公転周期": "225日", "表面温度": "465℃", "気圧": "92気圧" }},
+      { id: "earth", name: "地球", type: "地球型惑星", distance: 1.7, size: 18, color: "#4a90d9", period: 1.0,
+        desc: "太陽系唯一の液体水と生命の惑星。窒素78%、酸素21%の大気、地磁気が宇宙線から守る。約46億年前に形成、38億年前から生命が存在。月の潮汐が気候と生態系に重要な役割を果たす。", 
+        stats: { "直径": "12,742km", "公転周期": "365日", "衛星": "1", "平均気温": "15℃" }},
+      { id: "moon", name: "月", type: "衛星", parent: "earth", orbitRadius: 0.003, size: 8, color: "#b0b0b0", period: 0.0748,
+        desc: "45億年前、火星サイズの天体テイアが地球に衝突し、飛び散った破片から形成された（ジャイアント・インパクト説）。潮汐ロックで常に同じ面を向け、年3.8cmずつ遠ざかる。表面には「海」と呼ばれる暗い玄武岩平原がある。", 
+        stats: { "直径": "3,474km", "距離": "38.4万km", "公転周期": "27.3日", "重力": "地球の1/6" }},
+      { id: "mars", name: "火星", type: "地球型惑星", distance: 2.5, size: 14, color: "#c1440e", period: 1.881,
+        desc: "「赤い惑星」の色は表面の酸化鉄（錆）。オリンポス山は標高21kmで太陽系最高峰、マリネリス峡谷は長さ4,000km。かつて温暖で水が流れていた証拠があり、NASAの探査車が生命痕跡を探索中。", 
+        stats: { "直径": "6,779km", "公転周期": "687日", "衛星": "2", "最高峰": "21km" }},
+      { id: "phobos", name: "フォボス", type: "衛星", parent: "mars", orbitRadius: 0.0001, size: 4, color: "#6b5b4f", period: 0.00087,
+        desc: "火星最大の衛星でジャガイモ型。火星から6,000kmと極めて近く、火星の1日より速く公転するため西から昇り東に沈む。5,000万年後には火星に墜落するか砕けて環になる運命。表面の大クレーター「スティックニー」が特徴的。", 
+        stats: { "サイズ": "27×22×18km", "軌道高度": "6,000km", "公転周期": "7.7時間" }},
+      { id: "deimos", name: "ダイモス", type: "衛星", parent: "mars", orbitRadius: 0.0002, size: 3, color: "#7a6b5f", period: 0.00346,
+        desc: "太陽系最小級の衛星。フォボスと共に小惑星帯から捕獲されたと考えられる。表面は厚いレゴリス（砕屑物）で覆われクレーターが少なく滑らか。火星から見ると満月でも星程度の明るさしかない。", 
+        stats: { "サイズ": "15×12×11km", "公転周期": "30時間" }},
+      
+      { id: "vesta", name: "ベスタ", type: "小惑星", distance: 3.8, size: 10, color: "#c9c9c9", period: 3.63,
+        desc: "小惑星帯で2番目に大きく、地球から肉眼で見える唯一の小惑星。南極に巨大な衝突盆地があり、地球で発見される隕石の約6%がベスタ由来。内部は地殻・マントル・核に分化した「原始惑星」。", 
+        stats: { "直径": "525km", "公転周期": "3.6年" }},
+      { id: "ceres", name: "ケレス", type: "準惑星", distance: 4.5, size: 14, color: "#8e8e8e", period: 4.60,
+        desc: "小惑星帯最大の天体で唯一の準惑星。表面には謎の白い斑点（塩の堆積物）があり、地下に液体の水の海がある可能性。NASAのドーン探査機が詳細に調査し、氷火山の痕跡も発見された。", 
+        stats: { "直径": "939km", "公転周期": "4.6年", "質量": "小惑星帯全体の1/3" }},
+      
+      { id: "jupiter", name: "木星", type: "巨大ガス惑星", distance: 8.5, size: 50, color: "#d4a574", period: 11.86,
+        desc: "太陽系最大の惑星で地球の1,300個分の体積。主に水素とヘリウムからなり、固い表面はない。大赤斑は地球2個分の大きさの嵐で300年以上続く。強力な磁場と放射線帯を持ち、95個以上の衛星を従える。", 
+        stats: { "直径": "139,820km", "公転周期": "11.9年", "衛星": "95+", "自転周期": "10時間" }},
+      { id: "io", name: "イオ", type: "ガリレオ衛星", parent: "jupiter", orbitRadius: 0.004, size: 8, color: "#e8d84c", period: 0.00485,
+        desc: "太陽系で最も火山活動が活発な天体。木星と他の衛星からの潮汐力で内部が加熱され、400以上の活火山が硫黄を噴出。表面は黄色・オレンジ・赤の硫黄で覆われ、常に表面が塗り替えられるためクレーターがない。", 
+        stats: { "直径": "3,643km", "軌道周期": "1.8日", "火山数": "400+" }},
+      { id: "europa", name: "エウロパ", type: "ガリレオ衛星", parent: "jupiter", orbitRadius: 0.006, size: 8, color: "#e8dcc0", period: 0.00972,
+        desc: "氷の外殻の下に地球の2倍の水量を持つ海が存在する可能性。表面の複雑な線状模様は氷の亀裂。潮汐加熱で海底に熱水噴出孔があれば、生命が存在する可能性がある。NASAのエウロパ・クリッパーが2030年代に探査予定。", 
+        stats: { "直径": "3,122km", "氷の厚さ": "15-25km", "海の深さ": "60-150km" }},
+      { id: "ganymede", name: "ガニメデ", type: "ガリレオ衛星", parent: "jupiter", orbitRadius: 0.009, size: 10, color: "#8b8378", period: 0.0196,
+        desc: "太陽系最大の衛星で水星より大きい。固有の磁場を持つ唯一の衛星で、内部に液体鉄の核がある。表面は古い暗い領域と新しい明るい溝状地形が混在。地下にも海があると考えられている。", 
+        stats: { "直径": "5,268km", "軌道周期": "7.2日", "特徴": "固有磁場あり" }},
+      { id: "callisto", name: "カリスト", type: "ガリレオ衛星", parent: "jupiter", orbitRadius: 0.015, size: 10, color: "#5a5a5a", period: 0.0457,
+        desc: "ガリレオ衛星で最も外側を回る。表面は太陽系で最もクレーターが多く、46億年間ほぼ変化していない「化石」。内部は完全に分化しておらず、岩石と氷が混合した状態。将来の木星探査の基地候補。", 
+        stats: { "直径": "4,821km", "軌道周期": "16.7日" }},
+      
+      { id: "saturn", name: "土星", type: "巨大ガス惑星", distance: 16, size: 45, color: "#e8d5a3", period: 29.46, hasRings: true,
+        desc: "美しい環で有名。環は99.9%が水の氷で、幅は28万kmあるが厚さはわずか10m。密度は水より低く、巨大な水槽があれば浮く。六角形の嵐が北極にあり、風速は赤道付近で時速1,800km。146個以上の衛星を持つ。", 
+        stats: { "直径": "116,460km", "公転周期": "29.5年", "衛星": "146+", "環の幅": "28万km" }},
+      { id: "enceladus", name: "エンケラドス", type: "衛星", parent: "saturn", orbitRadius: 0.002, size: 6, color: "#ffffff", period: 0.00376,
+        desc: "南極から水蒸気と氷の間欠泉を噴出する驚きの衛星。地下の海から有機分子や水素も検出され、熱水活動と生命存在の可能性を示唆。土星のE環の物質はエンケラドスが供給。太陽系で最も白い天体。", 
+        stats: { "直径": "504km", "間欠泉": "100以上", "地下海": "確認済み" }},
+      { id: "titan", name: "タイタン", type: "衛星", parent: "saturn", orbitRadius: 0.01, size: 12, color: "#d4a060", period: 0.0437,
+        desc: "土星最大の衛星で厚い大気を持つ唯一の衛星。大気は窒素が主成分で地球に似る。表面にはメタンの湖・川・雨があり、地球以外で唯一の安定した表面液体。-179℃の極寒だが、生命前駆物質の化学反応が起きている可能性。", 
+        stats: { "直径": "5,150km", "大気圧": "地球の1.5倍", "表面温度": "-179℃" }},
+      
+      { id: "uranus", name: "天王星", type: "氷惑星", distance: 32, size: 30, color: "#b5e3e3", period: 84.01,
+        desc: "自転軸が98度傾き横倒しで回る氷の巨人。過去に地球サイズの天体が衝突したと考えられる。メタンにより青緑色に見える。-224℃と太陽系惑星で最も寒い。13本の暗い環と27個の衛星を持つ。", 
+        stats: { "直径": "50,724km", "公転周期": "84年", "衛星": "27", "傾斜角": "98度" }},
+      { id: "miranda", name: "ミランダ", type: "衛星", parent: "uranus", orbitRadius: 0.0015, size: 5, color: "#b0b0b0", period: 0.00387,
+        desc: "天王星の主要衛星で最も小さいが、最も奇妙な地形を持つ。高さ20kmの断崖「ヴェローナ・ルーペス」は太陽系最高の崖。過去に粉々に砕かれた後、重力で再集合したか、内部対流で地形が混ざったと考えられる。", 
+        stats: { "直径": "472km", "最高崖": "20km" }},
+      { id: "titania", name: "チタニア", type: "衛星", parent: "uranus", orbitRadius: 0.004, size: 7, color: "#a8a8a8", period: 0.0239,
+        desc: "天王星最大の衛星で8番目に大きな衛星。表面には大きな峡谷と断層があり、過去の地質活動を示す。氷と岩石がほぼ半々で構成され、内部に液体の海がある可能性も。シェイクスピアの妖精の女王から命名。", 
+        stats: { "直径": "1,578km", "組成": "氷50%、岩石50%" }},
+      
+      { id: "neptune", name: "海王星", type: "氷惑星", distance: 50, size: 28, color: "#4169e1", period: 164.8,
+        desc: "太陽系最遠の惑星で数学的予測から発見された唯一の惑星。風速2,100kmの風は太陽系最速。大暗斑は地球サイズの嵐。メタンの大気で深い青色。内部の熱源により受け取る太陽光以上のエネルギーを放出。", 
+        stats: { "直径": "49,244km", "公転周期": "165年", "衛星": "16", "風速": "2,100km/h" }},
+      { id: "triton", name: "トリトン", type: "衛星", parent: "neptune", orbitRadius: 0.003, size: 8, color: "#e8dcc8", period: -0.0161,
+        desc: "海王星最大の衛星で逆行軌道を持つ唯一の大型衛星。元はカイパーベルト天体で海王星に捕獲されたと考えられる。窒素の間欠泉を噴出し、表面温度-235℃は太陽系で最も寒い。数十億年後には海王星に落下する運命。", 
+        stats: { "直径": "2,707km", "表面温度": "-235℃", "間欠泉": "窒素" }},
+      
+      { id: "pluto", name: "冥王星", type: "準惑星", distance: 65, size: 14, color: "#d4c4b0", period: 248.0,
+        desc: "2006年に惑星から準惑星に再分類。ハート型の「トンボー地域」は窒素氷の平原で地質活動の証拠。5つの衛星を持ち、最大のカロンとは二重矮小惑星を形成。大気は太陽に近づくと昇華で膨張する。NASAニューホライズンズが2015年に初接近。", 
+        stats: { "直径": "2,377km", "公転周期": "248年", "衛星": "5" }},
+      { id: "charon", name: "カロン", type: "衛星", parent: "pluto", orbitRadius: 0.00015, size: 7, color: "#787878", period: 0.0175,
+        desc: "冥王星の半分以上の大きさを持つ巨大衛星。両天体は互いに潮汐ロックし、常に同じ面を向け合う。北極の赤い領域は冥王星から飛来したメタンが紫外線で変質したもの。表面には峡谷と崖が刻まれている。", 
+        stats: { "直径": "1,212km", "距離": "19,570km" }},
+      { id: "eris", name: "エリス", type: "準惑星", distance: 110, size: 14, color: "#f0f0f0", period: 559.0,
+        desc: "冥王星より質量が大きい準惑星で、冥王星の惑星降格の直接的原因。非常に明るい表面は窒素とメタンの氷で覆われる。軌道は大きく傾き離心率も高い。衛星ディスノミアを持つ。ギリシャの不和の女神から命名。", 
+        stats: { "直径": "2,326km", "公転周期": "559年", "遠日点": "97AU" }},
+      { id: "makemake", name: "マケマケ", type: "準惑星", distance: 75, size: 12, color: "#cd853f", period: 309.9,
+        desc: "カイパーベルトで冥王星に次いで2番目に明るい天体。表面はメタンとエタンの氷で覆われ赤褐色。イースター島の創造神から命名された。衛星MK2を持つ。大気はほとんどないと考えられている。", 
+        stats: { "直径": "約1,430km", "公転周期": "310年" }},
+      { id: "haumea", name: "ハウメア", type: "準惑星", distance: 70, size: 12, color: "#f5f5dc", period: 284.0,
+        desc: "極端に細長い楕円形で自転周期はわずか4時間と非常に速い。過去の衝突で高速回転するようになったと考えられ、2つの衛星と細い環も持つ。表面は結晶性の水氷で覆われる。ハワイの出産の女神から命名。", 
+        stats: { "長径": "2,322km", "自転周期": "4時間", "衛星": "2" }},
+      
+      { id: "sedna", name: "セドナ", type: "散乱円盤天体", distance: 850, size: 12, color: "#cd5c5c", period: 11400,
+        desc: "極端に細長い軌道で、近日点76AU・遠日点937AU。公転周期は約11,400年で、現在最も遠い位置にいる。赤い色はソリン（有機化合物）による。オールト雲の内側領域か、未知の惑星の影響を受けた可能性がある。", 
+        stats: { "直径": "約1,000km", "近日点": "76AU", "遠日点": "937AU" }},
+      
+      { id: "oortInner", name: "内オールトの雲", type: "彗星貯蔵庫", distance: 3500, size: 100, color: "#4682b4", isCloud: true,
+        desc: "ヒルズ雲とも呼ばれ、円盤状に太陽系を取り囲む。2,000〜20,000AUに位置し、数兆個の氷天体が存在すると推定。長周期彗星の供給源で、近くの恒星の重力摂動で時折内側に送られる。直接観測は困難。", 
+        stats: { "範囲": "2,000〜20,000AU", "推定天体数": "数兆個" }},
+      { id: "oortOuter", name: "外オールトの雲", type: "彗星貯蔵庫", distance: 80000, size: 150, color: "#1e90ff", isCloud: true,
+        desc: "太陽系の最外縁部で球殻状に広がる。5万〜10万AUに位置し、太陽の重力がかろうじて及ぶ限界。ここから来る彗星は公転周期が数百万年。太陽系形成初期に木星・土星に弾き飛ばされた氷天体が起源と考えられる。", 
+        stats: { "半径": "5万〜10万AU", "質量": "地球の数倍?" }},
+      
+      { id: "proxima", name: "プロキシマ・ケンタウリ", type: "赤色矮星", distance: 268770, size: 25, color: "#ff4500", isStar: true,
+        desc: "太陽に最も近い恒星で4.24光年。ケンタウリα星系の一部。ハビタブルゾーンに地球型惑星プロキシマbを持つ。赤色矮星で質量は太陽の12%、表面温度は3,000℃。強いフレア活動が生命にとって課題。", 
+        stats: { "距離": "4.24光年", "質量": "太陽の0.12倍", "惑星": "3個確認" }},
+      { id: "sirius", name: "シリウス", type: "A型主系列星", distance: 544000, size: 45, color: "#f0f8ff", isStar: true,
+        desc: "夜空で最も明るい恒星で「おおいぬ座のα星」。実際には白色矮星の伴星を持つ連星系。太陽の2倍の質量で25倍の明るさ。古代エジプトではナイル川の氾濫を告げる「ナイルの星」として崇められた。", 
+        stats: { "距離": "8.6光年", "明るさ": "太陽の25倍", "伴星": "白色矮星" }},
+      { id: "vega", name: "ベガ", type: "A型主系列星", distance: 1590000, size: 40, color: "#e6f2ff", isStar: true,
+        desc: "こと座の最も明るい星で「織姫星」。約12,000年後には北極星になる。高速自転で赤道が膨らみ扁平。周囲に塵の円盤があり惑星形成中かもしれない。かつて星の等級の基準（0等星）だった。", 
+        stats: { "距離": "25光年", "明るさ": "太陽の40倍", "自転周期": "12.5時間" }},
+      { id: "betelgeuse", name: "ベテルギウス", type: "赤色超巨星", distance: 42000000, size: 80, color: "#ff4500", isStar: true,
+        desc: "オリオン座の右肩に輝く赤い超巨星。太陽位置なら木星軌道まで達する巨大さ。10万年以内に超新星爆発する可能性があり、その時は昼でも見えるほど明るくなる。2019年には謎の減光で話題になった。", 
+        stats: { "距離": "約700光年", "直径": "太陽の1,000倍", "明るさ": "太陽の10万倍" }},
+      { id: "rigel", name: "リゲル", type: "青色超巨星", distance: 52000000, size: 70, color: "#a0c8ff", isStar: true,
+        desc: "オリオン座で最も明るい青白い超巨星。太陽の12万倍の明るさで、銀河系で最も明るい恒星の一つ。年齢はわずか800万歳と若いが、巨大な質量のため数百万年で超新星爆発する運命。", 
+        stats: { "距離": "約860光年", "明るさ": "太陽の12万倍", "質量": "太陽の21倍" }},
+      { id: "polaris", name: "ポラリス（北極星）", type: "黄色超巨星", distance: 27000000, size: 55, color: "#fffacd", isStar: true,
+        desc: "現在の北極星でこぐま座α星。地球の自転軸の延長上にあり航海の目印。実は三重連星系で、主星は脈動変光星（ケフェイド変光星）。歳差運動により1万2000年後には北極星ではなくなる。", 
+        stats: { "距離": "約430光年", "明るさ": "太陽の2,500倍" }},
+      
+      { id: "sgra", name: "いて座A*", type: "超大質量ブラックホール", distance: 1700000000, size: 90, color: "#000000", isBlackHole: true,
+        desc: "天の川銀河中心に位置する超大質量ブラックホール。太陽の400万倍の質量が太陽-水星間より小さい領域に集中。周囲の星々は光速の数%で公転。2022年にイベント・ホライズン・テレスコープが初めて撮影に成功。", 
+        stats: { "距離": "約2.6万光年", "質量": "太陽の400万倍", "直径": "約2,400万km" }},
+      
+      { id: "lmc", name: "大マゼラン雲", type: "不規則銀河", distance: 10200000000, size: 100, color: "#87ceeb", isGalaxy: true,
+        desc: "天の川銀河の伴銀河で南天に見える。約200億個の恒星を含む。1987年に超新星SN1987Aが爆発し、ニュートリノ天文学の始まりとなった。今後銀河系と衝突・合体する可能性がある。", 
+        stats: { "距離": "約16万光年", "直径": "約14,000光年", "恒星数": "約200億個" }},
+      { id: "andromeda", name: "アンドロメダ銀河", type: "渦巻銀河", distance: 16500000000, size: 150, color: "#dda0dd", isGalaxy: true,
+        desc: "肉眼で見える最も遠い天体で、局部銀河群最大の銀河。約1兆個の恒星を持ち、天の川銀河の2倍以上の質量。時速40万kmで接近中で、約45億年後に天の川銀河と衝突・合体し「ミルコメダ銀河」となる。", 
+        stats: { "距離": "約254万光年", "直径": "約22万光年", "恒星数": "約1兆個" }},
+      
+      { id: "virgo", name: "おとめ座銀河団", type: "銀河団", distance: 350000000000, size: 180, color: "#da70d6", isCluster: true,
+        desc: "約2,000の銀河を含む巨大銀河団で、局部銀河群を含む超銀河団の中心。中心には巨大楕円銀河M87があり、史上初めて撮影されたブラックホールを持つ。局部銀河群は毎秒数百kmでここに引かれている。", 
+        stats: { "距離": "約5,400万光年", "銀河数": "約2,000", "直径": "約1,500万光年" }},
+      
+      { id: "hercules", name: "ヘルクレス-かんむり座グレートウォール", type: "銀河フィラメント", distance: 63000000000000, size: 250, color: "#ff69b4", isStructure: true,
+        desc: "現在知られている宇宙最大の構造体。長さ約100億光年、幅は7億2千万光年に及ぶ銀河のフィラメント。ガンマ線バーストの分布から2013年に発見された。宇宙の均質性の仮定に挑戦する存在。", 
+        stats: { "長さ": "約100億光年", "幅": "約7.2億光年" }},
+      
+      { id: "horizon", name: "観測可能な宇宙の地平線", type: "宇宙論的境界", distance: 2938000000000000, size: 300, color: "#ff1493", isHorizon: true,
+        desc: "光が138億年かけて届く最遠。宇宙の膨張により、実際の共動距離は465億光年先。この向こうにも宇宙は続くが、光が届くより速く遠ざかるため永遠に観測できない。約2兆個の銀河が存在すると推定される。", 
+        stats: { "光行距離": "138億光年", "共動距離": "465億光年", "銀河数": "約2兆個" }},
+      
+      { id: "void", name: "虚空", type: "観測不可能領域", distance: 5000000000000000, size: 400, color: "#000000", isVoid: true,
+        desc: "観測可能な宇宙の境界を越えた先。ここより先は光が永遠に届かない領域であり、物理法則すら不明。宇宙の膨張速度が光速を超えるため、いかなる情報も到達できない絶対的な境界。人類の知識と観測の限界がここにある。", 
+        stats: { "状態": "観測不可能", "到達可能性": "不可能", "情報": "なし" }},
+    ];
+    
+    const zones = [
+      { name: "太陽系内部", max: 3, color: "#ffd700" },
+      { name: "小惑星帯", max: 6, color: "#a0a0a0" },
+      { name: "外惑星領域", max: 55, color: "#4a9eff" },
+      { name: "カイパーベルト", max: 150, color: "#00ced1" },
+      { name: "散乱円盤", max: 2000, color: "#9932cc" },
+      { name: "オールトの雲", max: 150000, color: "#4682b4" },
+      { name: "恒星間空間", max: 1700000000, color: "#ffd700" },
+      { name: "銀河系内", max: 6300000000, color: "#9370db" },
+      { name: "局部銀河群", max: 400000000000, color: "#ff69b4" },
+      { name: "宇宙の大規模構造", max: Infinity, color: "#ff1493" },
+    ];
+    
+    function createStarfield() {
+      const sf = document.getElementById('starfield');
+      sf.innerHTML = '';
+      for (let i = 0; i < 120; i++) {
+        const s = document.createElement('div');
+        s.className = 'star absolute rounded-full';
+        const size = Math.random() * 2 + 0.5;
+        s.style.cssText = `width:${size}px;height:${size}px;left:${Math.random()*100}%;top:${Math.random()*100}%;background:#fff;--dur:${Math.random()*4+2}s;--del:${Math.random()*5}s`;
+        sf.appendChild(s);
+      }
+    }
+    
+    function createJumpList() {
+      const list = document.getElementById('jump-list');
+      list.innerHTML = '';
+      const categories = [
+        { name: "太陽・惑星", filter: b => !b.parent && !b.isCloud && !b.isStar && !b.isBlackHole && !b.isGalaxy && !b.isCluster && !b.isStructure && !b.isHorizon && b.distance < 55 },
+        { name: "準惑星・外縁", filter: b => !b.parent && !b.isCloud && !b.isStar && b.distance >= 55 && b.distance < 2000 },
+        { name: "遠方の領域", filter: b => b.isCloud },
+        { name: "近傍の恒星", filter: b => b.isStar && b.distance < 10000000 },
+        { name: "有名な恒星", filter: b => b.isStar && b.distance >= 10000000 },
+        { name: "銀河・宇宙構造", filter: b => b.isBlackHole || b.isGalaxy || b.isCluster || b.isStructure || b.isHorizon },
+        { name: "境界", filter: b => b.isVoid },
+      ];
+      categories.forEach(cat => {
+        const bodies = allBodies.filter(cat.filter);
+        if (bodies.length === 0) return;
+        const label = document.createElement('div');
+        label.className = 'text-xs opacity-40 mt-2 mb-1 px-1 font-medium';
+        label.textContent = cat.name;
+        list.appendChild(label);
+        bodies.sort((a, b) => a.distance - b.distance).forEach(body => {
+          const btn = document.createElement('button');
+          btn.className = 'jump-btn text-xs px-2 py-1.5 rounded text-left w-full bg-transparent border-none text-white cursor-pointer';
+          btn.style.background = 'rgba(255,255,255,0.04)';
+          btn.textContent = body.name;
+          btn.addEventListener('click', () => jumpTo(body));
+          list.appendChild(btn);
+        });
+      });
+    }
+    
+    function formatDistance(au) {
+      if (au < 0.001) return { main: (au * AU_TO_KM).toFixed(0) + " km", sub: "" };
+      if (au < 1000) return { main: au.toFixed(3) + " AU", sub: (au * AU_TO_KM).toExponential(2) + " km" };
+      const ly = au / LIGHT_YEAR_AU;
+      if (ly < 1000) return { main: ly.toFixed(2) + " 光年", sub: au.toExponential(2) + " AU" };
+      if (ly < 1e6) return { main: (ly/1000).toFixed(2) + " 千光年", sub: "" };
+      if (ly < 1e9) return { main: (ly/1e6).toFixed(2) + " 百万光年", sub: "" };
+      return { main: (ly/1e9).toFixed(2) + " 十億光年", sub: "" };
+    }
+    
+    function getZone(d) { for (const z of zones) if (d <= z.max) return z; return zones[zones.length-1]; }
+    
+    function updateUI() {
+      const f = formatDistance(currentDistance);
+      document.getElementById('distance-display').textContent = f.main;
+      document.getElementById('distance-sub').textContent = f.sub;
+      const z = getZone(currentDistance);
+      document.getElementById('current-zone').textContent = z.name;
+      document.getElementById('current-zone').style.color = z.color;
+      document.getElementById('zoom-level').textContent = zoomLevel.toFixed(1) + 'x';
+      document.getElementById('speed-display').textContent = isPaused ? '停止' : timeSpeed + 'x';
+    }
+    
+    function getViewRadius() { return Math.max(4, currentDistance * 0.6 + 3) / zoomLevel; }
+    
+    function renderOrbitalView() {
+      const container = document.getElementById('orbital-view');
+      container.innerHTML = '';
+      const cx = window.innerWidth / 2 + offsetX;
+      const cy = window.innerHeight / 2 + offsetY;
+      const viewRadius = getViewRadius();
+      const scale = Math.min(window.innerWidth, window.innerHeight) * 0.35 / viewRadius;
+      
+      if (currentDistance >= 150000) { renderDeepSpaceView(container, cx, cy); return; }
+      
+      allBodies.forEach(body => {
+        if (body.distance > 0 && !body.parent && !body.isCloud && !body.isStar) {
+          const orbitRadius = body.distance * scale;
+          if (orbitRadius > 10 && orbitRadius < window.innerWidth * 1.5) {
+            const orbit = document.createElement('div');
+            orbit.className = 'orbit-path';
+            orbit.style.cssText = `width:${orbitRadius*2}px;height:${orbitRadius*2}px;left:${cx - orbitRadius}px;top:${cy - orbitRadius}px;`;
+            container.appendChild(orbit);
+          }
+        }
+      });
+      
+      allBodies.filter(b => !b.isStar && !b.isBlackHole && !b.isGalaxy && !b.isCluster && !b.isStructure && !b.isHorizon).forEach(body => {
+        renderBody(container, body, cx, cy, scale, viewRadius);
+      });
+    }
+    
+    function renderBody(container, body, cx, cy, scale, viewRadius) {
+      let x, y, distance;
+      if (body.parent) {
+        const parent = allBodies.find(b => b.id === body.parent);
+        if (!parent) return;
+        const parentAngle = (time / (parent.period || 1)) * Math.PI * 2;
+        const px = parent.distance * Math.cos(parentAngle);
+        const py = parent.distance * Math.sin(parentAngle);
+        const moonAngle = (time / (body.period || 0.1)) * Math.PI * 2;
+        const moonOrbit = body.orbitRadius * 60;
+        x = px + moonOrbit * Math.cos(moonAngle);
+        y = py + moonOrbit * Math.sin(moonAngle);
+        distance = Math.sqrt(x*x + y*y);
+      } else {
+        const angle = body.period > 0 ? (time / body.period) * Math.PI * 2 : 0;
+        x = body.distance * Math.cos(angle);
+        y = body.distance * Math.sin(angle);
+        distance = body.distance;
+      }
+      if (Math.abs(distance - currentDistance) > viewRadius * 2.5) return;
+      
+      const screenX = cx + x * scale;
+      const screenY = cy + y * scale;
+      if (screenX < -100 || screenX > window.innerWidth + 100 || screenY < -100 || screenY > window.innerHeight + 100) return;
+      
+      const baseSize = body.size * 1.5;
+      const minSize = body.parent ? 8 : 14;
+      const size = Math.max(minSize, baseSize * Math.pow(zoomLevel, 0.4));
+      
+      const el = document.createElement('div');
+      el.className = 'celestial';
+      el.style.cssText = `left:${screenX}px;top:${screenY}px;width:${size}px;height:${size}px;transform:translate(-50%,-50%);`;
+      
+      if (body.id === 'sun') {
+        el.classList.add('sun-core');
+        el.style.background = `radial-gradient(circle at 30% 30%, #fff, #fdb813 40%, #f89820)`;
+      } else if (body.hasRings) {
+        el.innerHTML = `<div style="position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 35%, ${body.color}ee, ${body.color}99);"></div>
+          <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotateX(70deg);width:${size*2}px;height:${size*0.4}px;border:3px solid ${body.color}99;border-radius:50%;"></div>`;
+        el.style.width = size * 2 + 'px';
+      } else if (body.isCloud) {
+        el.style.background = `radial-gradient(ellipse, ${body.color}50, transparent 70%)`;
+        el.style.filter = 'blur(4px)';
+        el.style.width = size * 3 + 'px';
+        el.style.height = size * 2 + 'px';
+      } else {
+        el.style.background = `radial-gradient(circle at 30% 30%, ${body.color}ee, ${body.color}88)`;
+        el.style.boxShadow = `0 0 ${size/3}px ${body.color}44`;
+      }
+      
+      el.addEventListener('click', (e) => { e.stopPropagation(); showInfo(body); });
+      container.appendChild(el);
+      
+      if (size > 10 || zoomLevel > 1.5 || !body.parent) {
+        const label = document.createElement('div');
+        label.className = 'label';
+        label.style.cssText = `left:${screenX}px;top:${screenY + size/2 + 10}px;`;
+        label.textContent = body.name;
+        container.appendChild(label);
+      }
+    }
+    
+    function renderDeepSpaceView(container, cx, cy) {
+      const viewRadius = getViewRadius();
+      const scale = Math.min(window.innerWidth, window.innerHeight) * 0.25 / viewRadius;
+      
+      allBodies.forEach(body => {
+        const d = body.distance || 0;
+        if (Math.abs(d - currentDistance) > viewRadius * 3) return;
+        
+        const relD = d - currentDistance;
+        const screenX = cx + relD * scale;
+        if (screenX < -200 || screenX > window.innerWidth + 200) return;
+        
+        const baseSize = (body.size || 15) * 1.8;
+        const size = Math.max(12, baseSize * Math.pow(zoomLevel, 0.35));
+        
+        const el = document.createElement('div');
+        el.className = 'celestial';
+        el.style.cssText = `left:${screenX}px;top:${cy}px;width:${size}px;height:${size}px;transform:translate(-50%,-50%);`;
+        
+        if (body.isBlackHole) {
+          el.style.background = `radial-gradient(circle, #000 25%, #ff4500 55%, #ff8c00 75%, transparent 85%)`;
+          el.style.boxShadow = `0 0 ${size}px #ff4500`;
+        } else if (body.isGalaxy) {
+          el.style.background = `radial-gradient(ellipse, ${body.color}cc, ${body.color}44, transparent 80%)`;
+        } else if (body.isCluster || body.isStructure) {
+          el.style.background = `radial-gradient(circle, ${body.color}66, transparent)`;
+          el.style.filter = 'blur(2px)';
+        } else if (body.isHorizon) {
+          el.style.background = `conic-gradient(#ff69b4, #4169e1, #32cd32, #ffd700, #ff69b4)`;
+          el.style.boxShadow = `0 0 ${size}px #ff69b4`;
+        } else if (body.isCloud) {
+          el.style.background = `radial-gradient(ellipse, ${body.color}55, transparent 70%)`;
+          el.style.width = size * 2.5 + 'px';
+          el.style.filter = 'blur(4px)';
+        } else if (body.isStar) {
+          el.style.background = `radial-gradient(circle at 30% 30%, #fff, ${body.color})`;
+          el.style.boxShadow = `0 0 ${size/2}px ${body.color}`;
+        } else {
+          el.style.background = `radial-gradient(circle at 30% 30%, ${body.color}ee, ${body.color}77)`;
+        }
+        
+        el.addEventListener('click', (e) => { e.stopPropagation(); showInfo(body); });
+        container.appendChild(el);
+        
+        const label = document.createElement('div');
+        label.className = 'label';
+        label.style.cssText = `left:${screenX}px;top:${cy + size/2 + 12}px;`;
+        label.textContent = body.name;
+        container.appendChild(label);
+      });
+    }
+    
+    function showInfo(body) {
+      document.getElementById('info-name').textContent = body.name;
+      document.getElementById('info-type').textContent = body.type;
+      document.getElementById('info-desc').textContent = body.desc || '';
+      const stats = Object.entries(body.stats || {}).map(([k,v]) => `<div><span class="opacity-40">${k}:</span> ${v}</div>`).join('');
+      document.getElementById('info-stats').innerHTML = stats;
+      document.getElementById('info-panel').classList.remove('hidden');
+    }
+    
+    function smoothUpdate() {
+      if (focusedBody) {
+        if (focusedBody.parent) {
+          const parent = allBodies.find(b => b.id === focusedBody.parent);
+          if (parent) targetDistance = parent.distance;
+        } else {
+          targetDistance = focusedBody.distance;
+        }
+      }
+      
+      currentDistance += (targetDistance - currentDistance) * 0.1;
+      zoomLevel += (targetZoom - zoomLevel) * 0.12;
+      if (!isDragging) {
+        offsetX += velocityX; offsetY += velocityY;
+        velocityX *= 0.9; velocityY *= 0.9;
+        offsetX += (targetOffsetX - offsetX) * 0.08;
+        offsetY += (targetOffsetY - offsetY) * 0.08;
+      }
+      if (!isPaused) time += 0.0008 * timeSpeed;
+      updateUI();
+      renderOrbitalView();
+      requestAnimationFrame(smoothUpdate);
+    }
+    
+    function move(dir) { focusedBody = null; targetDistance = Math.max(0, targetDistance + dir * Math.max(0.1, currentDistance * 0.15 + 0.3)); }
+    function zoom(factor) { targetZoom = Math.max(0.01, Math.min(500, targetZoom * factor)); }
+    function jumpTo(body) {
+      focusedBody = body;
+      
+      let d = body.distance;
+      if (body.parent) {
+        const parent = allBodies.find(b => b.id === body.parent);
+        if (parent) d = parent.distance;
+      }
+      
+      targetDistance = d;
+      
+      if (body.isVoid || body.isHorizon || body.isStructure) targetZoom = 0.008;
+      else if (body.isCluster) targetZoom = 0.012;
+      else if (body.isGalaxy) targetZoom = 0.015;
+      else if (body.isBlackHole) targetZoom = 0.02;
+      else if (body.isStar) targetZoom = 0.03;
+      else if (body.isCloud) targetZoom = 0.04;
+      else if (body.parent) targetZoom = 15;
+      else if (d < 0.5) targetZoom = 12;
+      else if (d < 2) targetZoom = 6;
+      else if (d < 5) targetZoom = 3;
+      else if (d < 20) targetZoom = 1.2;
+      else if (d < 60) targetZoom = 0.5;
+      else if (d < 200) targetZoom = 0.15;
+      else if (d < 2000) targetZoom = 0.08;
+      else targetZoom = 0.04;
+      
+      targetOffsetX = 0; targetOffsetY = 0;
+    }
+    
+    document.getElementById('move-out').addEventListener('click', () => move(1));
+    document.getElementById('move-in').addEventListener('click', () => move(-1));
+    document.getElementById('zoom-in').addEventListener('click', () => zoom(1.8));
+    document.getElementById('zoom-out').addEventListener('click', () => zoom(0.55));
+    document.getElementById('speed-up').addEventListener('click', () => { timeSpeed = Math.min(100, timeSpeed * 2); });
+    document.getElementById('speed-down').addEventListener('click', () => { timeSpeed = Math.max(0.1, timeSpeed / 2); });
+    document.getElementById('pause-btn').addEventListener('click', () => { isPaused = !isPaused; });
+    document.getElementById('close-info').addEventListener('click', () => document.getElementById('info-panel').classList.add('hidden'));
+    document.getElementById('jump-toggle').addEventListener('click', () => {
+      jumpOpen = !jumpOpen;
+      document.getElementById('jump-panel').classList.toggle('hidden', !jumpOpen);
+      document.getElementById('jump-arrow').textContent = jumpOpen ? '▲' : '▼';
+    });
+    
+    document.addEventListener('keydown', e => {
+      switch(e.key) {
+        case 'ArrowRight': case 'd': move(1); break;
+        case 'ArrowLeft': case 'a': move(-1); break;
+        case 'ArrowUp': case 'w': zoom(1.4); break;
+        case 'ArrowDown': case 's': zoom(0.7); break;
+        case ' ': isPaused = !isPaused; e.preventDefault(); break;
+      }
+    });
+    
+    const universe = document.getElementById('universe');
+    universe.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.2 : 0.83); }, { passive: false });
+    universe.addEventListener('mousedown', e => { isDragging = true; lastMouseX = e.clientX; lastMouseY = e.clientY; velocityX = 0; velocityY = 0; focusedBody = null; });
+    document.addEventListener('mousemove', e => {
+      if (isDragging) {
+        const dx = e.clientX - lastMouseX, dy = e.clientY - lastMouseY;
+        offsetX += dx; offsetY += dy;
+        velocityX = dx * 0.25; velocityY = dy * 0.25;
+        lastMouseX = e.clientX; lastMouseY = e.clientY;
+      }
+    });
+    document.addEventListener('mouseup', () => { isDragging = false; targetOffsetX = offsetX; targetOffsetY = offsetY; });
+    
+    let lastTouchX = 0, lastTouchY = 0;
+    universe.addEventListener('touchstart', e => { if (e.touches.length === 1) { isDragging = true; lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY; velocityX = 0; velocityY = 0; focusedBody = null; } }, { passive: true });
+    universe.addEventListener('touchmove', e => { if (isDragging && e.touches.length === 1) { const dx = e.touches[0].clientX - lastTouchX, dy = e.touches[0].clientY - lastTouchY; offsetX += dx; offsetY += dy; velocityX = dx * 0.25; velocityY = dy * 0.25; lastTouchX = e.touches[0].clientX; lastTouchY = e.touches[0].clientY; } }, { passive: true });
+    universe.addEventListener('touchend', () => { isDragging = false; targetOffsetX = offsetX; targetOffsetY = offsetY; });
+    
+    window.addEventListener('resize', createStarfield);
+    
+    // 初期化
+    createStarfield();
+    createJumpList();
+    targetDistance = currentDistance;
+    targetZoom = zoomLevel;
+    smoothUpdate();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9b1d00d310fa354b',t:'MTc2NjM3OTA3Ny4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
